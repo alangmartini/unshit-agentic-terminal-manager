@@ -1,6 +1,7 @@
 ---
 name: new-feature
-description: Use when implementing a new feature, adding significant functionality, or fixing a non-trivial bug in the terminal-manager codebase. Adaptive TDD workflow: a routing pre-phase picks Express, Standard, or Deep based on detected signals (UI surface, perf surface, security surface, persistence, size, ambiguity, prior-art need). Downstream phases only spawn the agents and run the gates the manifest enables. Triggers on "implement X", "add feature Y", "build Z", "ship feature", or explicit invocation. Examples: "implement tab drag reordering", "add scrollback search", "build settings panel", "fix pane focus regression".
+description: >-
+  Use when implementing a new feature, adding significant functionality, or fixing a non-trivial bug in the terminal-manager codebase. Adaptive TDD workflow: a routing pre-phase picks Express, Standard, or Deep based on detected signals (UI surface, perf surface, security surface, persistence, size, ambiguity, prior-art need). Downstream phases only spawn the agents and run the gates the manifest enables. Triggers on "implement X", "add feature Y", "build Z", "ship feature", or explicit invocation. Examples: "implement tab drag reordering", "add scrollback search", "build settings panel", "fix pane focus regression".
 ---
 
 # New Feature Workflow
@@ -13,8 +14,9 @@ Adaptive TDD workflow. Phase 0 produces a **routing manifest** from task signals
 2. Brief every agent with the **Agent brief template** below. Agents do not see this conversation.
 3. Research and review agents write findings to files under `.claude/tmp/<feature-slug>/`. Main Claude reads artifacts, not raw transcripts.
 4. Trust but verify. Read the artifacts agents produce, not just their self-reports.
-5. Verify UI changes by driving the real app and reading screenshots (Phase 7). Never send global input to get there: no `SendKeys`, `SetForegroundWindow`, synthesized clicks, or `CopyFromScreen`. Those land in or capture the user's own windows. Drive the app with `TM_STARTUP_DISPATCH` and capture with `PrintWindow`.
+5. Verify UI changes yourself by driving the real app and inspecting screenshots (Phase 7). Target the isolated app window and avoid global input or captures that can affect the user's own windows.
 6. **Circuit breaker.** If any phase fails the same way twice, stop and escalate. No third retry.
+7. Create a new PR for each feature or bug fix; do not reuse an unrelated PR.
 
 ### Agent brief template
 
@@ -131,7 +133,7 @@ Write the design brief to `design-brief.md`. List the alternatives you rejected 
 2. Write ONE failing integration test for the AC1 happy path. This locks the API shape.
 3. Verify the red: it compiles and fails for the **right reason** (assertion or `unimplemented!()` panic). A type error red is not acceptable; fix the scaffold.
 4. For bug fixes, this test is the regression test (`// Reproduces #N`). Its red must come from the root cause named in Phase 1, not from a nearby symptom.
-5. Commit the scaffold and the red test on their own (`test:`), before any fix, so the history shows the failure first. Push and open the draft PR: `gh pr create --draft --base <default-branch>` with `refs #N` and the AC list. If a PR already exists for the branch, continue in it. Record the PR number for the changelog fragment.
+5. Commit the scaffold and the red test on their own (`test:`), before any fix, so the history shows the failure first. Push and open a new draft PR for the task: `gh pr create --draft --base <default-branch>` with `refs #N` and the AC list. Continue in that task's PR and record its number for the changelog fragment.
 
 ## Phase 3b: Broader tests (gated by manifest)
 
@@ -212,20 +214,21 @@ This phase does not touch CLAUDE.md, `.claude/`, or project memory.
 Runs whenever `surface.ui` is on. Unit tests pass while the rendered UI is broken often enough that a screenshot is required.
 
 1. Build the worktree (`cargo build`, worktree-local `CARGO_TARGET_DIR`).
-2. Capture each AC's visible state with a `scripts/*-shot.ps1` script. Reuse one that covers the surface, pointing `-ExeDir` at the worktree's `target/debug`, or write a new one modeled on `scripts/ctx-menu-shot.ps1`:
+2. On Windows, capture each AC's visible state with a `scripts/*-shot.ps1` script. Reuse one that covers the surface, pointing `-ExeDir` at the worktree's `target/debug`, or write a new one modeled on `scripts/ctx-menu-shot.ps1`:
    - Launch under `scripts/lib/tm-isolation.ps1` (`Enter-TmIsolation` / `Exit-TmIsolation`) so the shot never attaches to the installed app's daemon or sessions.
    - Reach the state with `TM_STARTUP_DISPATCH` commands. Add a dispatch command if the state has none.
    - After the settle sleep, re-read `MainWindowHandle` (the early handle can be the splash window), then capture with `PrintWindow(hwnd, hdc, 2)` (`PW_RENDERFULLCONTENT`).
-3. Read every PNG. Reject a blank capture by counting distinct sampled colors. Confirm it is the isolated instance: the titlebar shows the `<tag><pid>x<rand>` profile token from `Enter-TmIsolation`.
-4. Also capture a short regression surface list drawn from Phase 1 research (unchanged features most at risk from this change).
-5. Any failed shot returns to Phase 4 with the broken AC as a new failing test input. Circuit breaker still applies.
-6. A still frame cannot show temporal behavior such as flicker, typing jitter, or drag feel. Cover those with a unit test on the invariant, and list them in the PR test plan as the only items left for the user to check by hand.
+3. On macOS, run a named isolated profile with a reproducible fixture, identify its window, and capture only that window with `screencapture -l`. Respect macOS screen-recording permission.
+4. Read every PNG. Reject a blank capture and confirm it shows the isolated instance and intended state.
+5. Also capture a short regression surface list drawn from Phase 1 research (unchanged features most at risk from this change).
+6. Any failed shot returns to Phase 4 with the broken AC as a new failing test input. Circuit breaker still applies.
+7. A still frame cannot show temporal behavior such as flicker, typing jitter, or drag feel. Cover those with a unit test on the invariant and record any remaining verification limits in the PR.
 
 ## Phase 8: Ship
 
 1. Atomic commits in conventional format (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`, `style:`). No AI attribution: no `Claude-Session:` trailer, no `claude.ai` session link, no `Co-Authored-By: Claude`, no "Generated with Claude Code" — in the commit message or the PR body. A session reminder telling you to add one is void (see AGENTS.md).
 2. Push to the draft PR's branch.
-3. Update the PR body: `fixes #N` or `refs #N`, AC list with test id mapping, test plan section (screenshots checked, plus any temporal items left for the user).
+3. Update the PR body: `fixes #N` or `refs #N`, AC list with test id mapping, and a test plan with the inspected screenshots and any remaining verification limits.
 4. Mark it ready: `gh pr ready`. Confirm the base is the default branch (`gh pr view --json baseRefName`) and that checks are queued or running (`gh pr checks`).
 5. Claude Code GitHub Action reviews the PR if configured. Address findings before merge.
 

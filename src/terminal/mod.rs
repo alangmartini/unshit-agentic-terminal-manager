@@ -2125,10 +2125,15 @@ impl<'a> Perform for Performer<'a> {
     fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], _ignore: bool, action: char) {
         let t = &mut *self.terminal;
 
-        // Collect the first subparam of each param into a flat Vec<u16> for
-        // easy indexed access. This mirrors how most CSI params are single
-        // values (no subparams).
-        let pv: Vec<u16> = params.iter().map(|sub| sub[0]).collect();
+        // Most CSI params have one value. SGR 4:0 is the exception: it
+        // disables underlining, just like SGR 24.
+        let pv: Vec<u16> = params
+            .iter()
+            .map(|sub| match (action, sub) {
+                ('m', [4, 0]) => 24,
+                _ => sub[0],
+            })
+            .collect();
 
         // Convenience: first param with a default value.
         let p = |idx: usize, default: u16| -> u16 {
@@ -3206,6 +3211,19 @@ mod tests {
         let cell = t.grid.get_cell(0, 0).unwrap();
         assert!(cell.attrs.contains(CellAttrs::ITALIC));
         assert!(cell.attrs.contains(CellAttrs::UNDERLINE));
+    }
+
+    #[test]
+    fn sgr_colon_underline_off_preserves_other_attributes() {
+        let mut t = Terminal::new(1, 3);
+        t.process_bytes(b"\x1b[1;4:1mA\x1b[4:0;31mB\x1b[4:2mC");
+        let a = t.grid.get_cell(0, 0).unwrap();
+        let b = t.grid.get_cell(0, 1).unwrap();
+        let c = t.grid.get_cell(0, 2).unwrap();
+        assert!(a.attrs.contains(CellAttrs::BOLD | CellAttrs::UNDERLINE));
+        assert_eq!(b.attrs, CellAttrs::BOLD);
+        assert_eq!(b.fg, ANSI_16[1]);
+        assert!(c.attrs.contains(CellAttrs::BOLD | CellAttrs::UNDERLINE));
     }
 
     #[test]

@@ -512,7 +512,13 @@ impl Perform for Performer<'_> {
 
     fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], _ignore: bool, action: char) {
         let t = &mut *self.terminal;
-        let pv: Vec<u16> = params.iter().map(|sub| sub[0]).collect();
+        let pv: Vec<u16> = params
+            .iter()
+            .map(|sub| match (action, sub) {
+                ('m', [4, 0]) => 24, // SGR 4:0 disables underlining.
+                _ => sub[0],
+            })
+            .collect();
         let p = |idx: usize, default: u16| -> u16 {
             let v = pv.get(idx).copied().unwrap_or(0);
             if v == 0 {
@@ -1054,6 +1060,19 @@ mod tests {
         assert_eq!(t.grid().get(0, 0).unwrap().fg, ANSI_16[1]);
         assert_eq!(t.grid().get(0, 1).unwrap().attrs, CellAttrs::empty());
         assert_eq!(t.grid().get(0, 1).unwrap().fg, DEFAULT_FG);
+    }
+
+    #[test]
+    fn sgr_colon_underline_off_preserves_other_attributes() {
+        let mut t = Terminal::new(1, 3, 10);
+        t.process_bytes(b"\x1b[1;4:1mA\x1b[4:0;31mB\x1b[4:2mC");
+        let a = t.grid().get(0, 0).unwrap();
+        let b = t.grid().get(0, 1).unwrap();
+        let c = t.grid().get(0, 2).unwrap();
+        assert!(a.attrs.contains(CellAttrs::BOLD | CellAttrs::UNDERLINE));
+        assert_eq!(b.attrs, CellAttrs::BOLD);
+        assert_eq!(b.fg, ANSI_16[1]);
+        assert!(c.attrs.contains(CellAttrs::BOLD | CellAttrs::UNDERLINE));
     }
 
     #[test]
